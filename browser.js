@@ -70,6 +70,23 @@ var browser = (function(){
 			});
 	}
 
+	methods.getGallery = async function(url){
+		return await fetch('browse.php', {
+				method: 'POST',
+				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+				body: 'url=' + encodeURIComponent(url)
+			})
+			.then(res => res.json())
+			.then(json => json[0].data.children[0].data)
+			.catch(err => {
+				itemType = 'unknown';
+				browseDisplay += '<p>This item cannot be displayed. Please try viewing the source directly.</p>';
+				if(item.thumbnail){
+					browseDisplay += '<img class="itemImage" src="' + item.thumbnail + '"/>';
+				}
+			});
+	}
+
 	methods.displayError = function(id, isUser){
 		var redditId = id;
 		if(isUser){
@@ -233,6 +250,7 @@ var browser = (function(){
 		var muted = audioMuted ? 'muted' : '';
 		var itemType = '';
 		var hasDownload = false;
+		var fetchGallery = false;
 		
 		if (item.domain == "v.redd.it" && item.secure_media) {
 			itemType = "FullVideo";
@@ -307,8 +325,8 @@ var browser = (function(){
 			var order = item.gallery_data.items.map(item => item.media_id);
 			var items = order.map(id => item.media_metadata[id]);
 
-			var images = items.map(item => ({
-				src: item.s.u ? item.s.u.split("?")[0].replace("preview", "i") : item.s.gif
+			var images = items.map(i => ({
+				src: i.s.u ? i.s.u.split("?")[0].replace("preview", "i") : i.s.gif
 			}))
 
 			browseDisplay += '<div id="browseGallery" class="gallery">';
@@ -335,6 +353,14 @@ var browser = (function(){
 			}
 
 			browseDisplay += '</div>';
+		}
+		else if(item.url_overridden_by_dest.startsWith('https://www.reddit.com/gallery/') && !item.gallery_data){
+			fetchGallery = true;
+
+			scroll(0,0);
+			itemType = 'EmbeddedGallery';
+
+			browseDisplay += '<div id="browseGallery" class="gallery"></div>';
 		}
 		else {
 			itemType = 'unknown';
@@ -393,6 +419,31 @@ var browser = (function(){
 				form.submit();
 			})
 		}
+
+		if(fetchGallery){
+			var url = item.url_overridden_by_dest + '.json';
+			browser.getGallery(url)
+			.then(gallery => browser.displayGallery(gallery));
+		}
+	}
+
+	methods.displayGallery = function(item){
+		var browseGallery = '';
+		var order = item.gallery_data.items.map(item => item.media_id);
+		var items = order.map(id => item.media_metadata[id]);
+
+		var images = items.map(i => ({
+			src: i.s.u ? i.s.u.split("?")[0].replace("preview", "i") : i.s.gif
+		}))
+
+		for(var i = 0; i < images.length; i++){
+			browseGallery += `
+				<p>` + (i + 1) + `/` + images.length + `<p/>
+				<div class="gallery-item ` + (i == 0 ? 'active' : '') + `">
+					<img src="` + images[i].src + `" class="itemImage"></div>`
+		}
+
+		$('#browseGallery').append(browseGallery).trigger('create');
 	}
 
 	methods.getAge = function(timestamp){
