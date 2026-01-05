@@ -47,7 +47,11 @@ var browser = (function(){
 	methods.getSubmissions = async function(id, url) {
 		var isUser = (url.indexOf('/user/') > -1);
 
-		return await fetch(url)
+		return await fetch('browse.php', {
+				method: 'POST',
+				headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+				body: 'url=' + encodeURIComponent(url)
+			})
 			.then(res => res.json())
 			.then(json => json.data)
 			.then(data => ({
@@ -56,7 +60,8 @@ var browser = (function(){
 			}))
 			.catch(err => {
 				$.mobile.loading('hide');
-				if(confirm('This page does not exist or was deleted. Stay here?')){
+				var redditType = isUser ? 'user' : 'subreddit';
+				if(confirm('There was an error loading this ' + redditType + '. Stay here?')){
 					browser.displayError(id, isUser);
 				}
 				else{
@@ -189,89 +194,109 @@ var browser = (function(){
 		var postAge = browser.getAge(item.created);
 	
 		var browseItem = '';
+		var browseTitle = '';
+		var browseNav = '';
+		var browseDisplay = '';
 		
-		browseItem += '<p class="title"><span id="itemTitle">' + item.title + '</span><br/>';
-		browseItem += '<a href="' + host + item.permalink + '" style="float:left" target="_blank">(source)</a>';
+		browseTitle += '<p class="title"><span id="itemTitle">' + item.title + '</span><br/>';
+		browseTitle += '<a href="' + host + item.permalink + '" style="float:left" target="_blank">(source)</a>';
 		if(id.indexOf('user/') === -1 && item.author !== null){
 			var user = item.author;
-			browseItem += '<a href="#/user/' + user + '" target="_blank">(' + user + ')</a>';
+			browseTitle += '<a href="#/user/' + user + '" target="_blank">(' + user + ')</a>';
 			var usr = 'user/' + user;
 			if(browser.isFavorite(usr)){
-				browseItem += '&#9733';
+				browseTitle += '&#9733';
 			}
-			browseItem += '&nbsp;';
+			browseTitle += '&nbsp;';
 		}
-		browseItem += '<span style="float:left">&nbsp;' + postAge + '&nbsp;</span>';
-		browseItem += '<span style="width:50%;position:relative;float:left;overflow-x:auto;">'
+		browseTitle += '<span style="float:left">&nbsp;' + postAge + '&nbsp;</span>';
+		browseTitle += '<span style="width:50%;position:relative;float:left;overflow-x:auto;">'
 		if(item.subreddit !== undefined && !item.subreddit.includes('u_') && item.subreddit.toUpperCase() != id.toUpperCase()){
 			var sub = item.subreddit;
-			browseItem += '<a href="#/r/' + sub + '" target="_blank">(' + sub + ')</a>';
+			browseTitle += '<a href="#/r/' + sub + '" target="_blank">(' + sub + ')</a>';
 			if(browser.isFavorite(sub)){
-				browseItem += '&#9733';
+				browseTitle += '&#9733';
 			}
-			browseItem += '&nbsp;';
+			browseTitle += '&nbsp;';
 		}
-		browseItem += '</span>';
-		browseItem += '</p>';
-		browseItem += '<a href="#" class="nextItem ui-btn ui-corner-all ui-btn-inline">Next</a>';
+		browseTitle += '</span>';
+		browseTitle += '</p>';
+
+		browseNav += '<a href="#" class="nextItem ui-btn ui-corner-all ui-btn-inline">Next</a>';
 		if(index > 0){
-			browseItem += '<a href="#" class="backItem ui-btn ui-corner-all ui-btn-inline"><</a>';
+			browseNav += '<a href="#" class="backItem ui-btn ui-corner-all ui-btn-inline"><</a>';
 		}
-		browseItem += '</br>'
+		
+		browseDisplay += '</br>'
 
 		var audioMuted = browser.getAudioMuted();
 		var muted = audioMuted ? 'muted' : '';
 		var itemType = '';
+		var hasDownload = false;
 		
 		if (item.domain == "v.redd.it" && item.secure_media) {
 			itemType = "FullVideo";
 
-			browseItem += `<video controls autoplay loop ` + (muted ? 'muted' : '') + ` class="itemImage">
+			browseDisplay += `<video controls autoplay loop ` + (muted ? 'muted' : '') + ` class="itemImage">
 			<source src="` + item.secure_media.reddit_video.fallback_url + `" type="video/mp4" />
 			</video>`
+			
+			browseNav += '<a id="contentDownload" class="ui-btn ui-corner-all ui-btn-inline" dlLink="' + item.secure_media.reddit_video.fallback_url + '">&darr;</a>';
+			hasDownload = true;
 		}
 		else if(item.domain == "i.imgur.com" && item.url.includes('.gifv')){
 			itemType = "FullVideo";
 
-			browseItem += `<video controls autoplay loop ` + (muted ? 'muted' : '') + ` class="itemImage">
+			browseDisplay += `<video controls autoplay loop ` + (muted ? 'muted' : '') + ` class="itemImage">
 			<source src="` + item.preview.reddit_video_preview.fallback_url + `" type="video/mp4" />
 			</video>`
+			
+			browseNav += '<a id="contentDownload" class="ui-btn ui-corner-all ui-btn-inline" dlLink="' + item.preview.reddit_video_preview.fallback_url + '">&darr;</a>';
+			hasDownload = true;
 		}
 		else if (item.domain == "i.redd.it" || (item.domain == "i.imgur.com" && !item.url.includes('/a/')) || (item.post_hint == 'image' && !item.url.includes('gifs.com'))) {
 			itemType = "FullImage";
-			browseItem += '<img class="itemImage" src="' + item.url + '"/>';
+			browseDisplay += '<img class="itemImage" src="' + item.url + '"/>';
+			
+			browseNav += '<a id="contentDownload" class="ui-btn ui-corner-all ui-btn-inline" dlLink="' + item.url + '">&darr;</a>';
+			hasDownload = true;
 		}
 		else if (item.media) {
 			itemType = "CompactEmbed";
 			var source = item.secure_media_embed.media_domain_url + '?responsive=true&is_nightmode=true';
-			browseItem += '<iframe class="itemImage" height="512" width="100%" src="' + source + '" allowfullscreen="true" style="width: 100%; margin: 0px auto;"></iframe>';
+			browseDisplay += '<iframe class="itemImage" height="512" width="100%" src="' + source + '" allowfullscreen="true" style="width: 100%; margin: 0px auto;"></iframe>';
 
 			if(item.url.includes('redgifs.com')){
 				var med = item.media.oembed.thumbnail_url.split('/').at(-1).split('-')[0];
 
 				var dlLink = 'https://media.redgifs.com/' + med + '.m4s';
 
-				browseItem += '<a id="rgDownload" href="' + dlLink + '" download="' + med + '" target="_blank">Download</a>';
+				//browseItem += '<a id="contentDownload" href="' + dlLink + '" download="' + med + '" target="_blank">Download</a>';
+				browseNav += '<a id="contentDownload" class="ui-btn ui-corner-all ui-btn-inline" dlLink="' + dlLink + '">&darr;</a>';
+				hasDownload = true;
 			}
 		}
 		else if (item.is_self) {
 			itemType = "FullText";
 			var html = item.selftext_html;
-			browseItem += '<div id="textPost" class="post">';
+			browseDisplay += '<div id="textPost" class="post">';
 			let txt = document.createElement("textarea");
 		    txt.innerHTML = html;
-			browseItem += txt.value;
-			browseItem += '</div>'
+			browseDisplay += txt.value;
+			browseDisplay += '</div>'
 		}
 		else if(item.url.includes('gifs.com')){
-			browseItem += '<iframe class="itemImage" height="512" width="100%" src="' + item.url + '" allowfullscreen="true" style="width: 100%; margin: 0px auto;"></iframe>';
+			browseDisplay += '<iframe class="itemImage" height="512" width="100%" src="' + item.url + '" allowfullscreen="true" style="width: 100%; margin: 0px auto;"></iframe>';
+			
+			browseNav += '<a id="contentDownload" class="ui-btn ui-corner-all ui-btn-inline" dlLink="' + item.url + '">&darr;</a>';
+			hasDownload = true;
 		}
 		else if (item.post_hint == 'link') {
 			itemType = "CompactLink";
-			browseItem += '<div id="linkPost" class="post">';
-			browseItem += '<img src="' + item.thumbnail + '" class="itemImage"/><br/>';
-			browseItem += '<a href="' + item.url + '" target="_blank">' + item.domain + '</a>';
-			browseItem += '</div>';
+			browseDisplay += '<div id="linkPost" class="post">';
+			browseDisplay += '<img src="' + item.thumbnail + '" class="itemImage"/><br/>';
+			browseDisplay += '<a href="' + item.url + '" target="_blank">' + item.domain + '</a>';
+			browseDisplay += '</div>';
 		}	
 		else if (item.is_gallery || (item.url_overridden_by_dest.startsWith('https://www.reddit.com/gallery/') && item.gallery_data)) {
 			scroll(0,0);
@@ -286,39 +311,40 @@ var browser = (function(){
 				src: item.s.u ? item.s.u.split("?")[0].replace("preview", "i") : item.s.gif
 			}))
 
-			browseItem += '<div id="browseGallery" class="gallery">';
+			browseDisplay += '<div id="browseGallery" class="gallery">';
 
 			for(var i = 0; i < images.length; i++){
 				if(i == images.length - 1 && isMobileDevice){
-					browseItem += '<a href="#" class="nextItem ui-btn ui-corner-all ui-btn-inline">Next</a>';
+					browseDisplay += '<a href="#" class="nextItem ui-btn ui-corner-all ui-btn-inline">Next</a>';
 					if(index > 0){
-						browseItem += '<a href="#" class="backItem ui-btn ui-corner-all ui-btn-inline"><</a>';
+						browseDisplay += '<a href="#" class="backItem ui-btn ui-corner-all ui-btn-inline"><</a>';
 					}
 				}
 
-				browseItem += `
+				browseDisplay += `
 					<p>` + (i + 1) + `/` + images.length + `<p/>
 					<div class="gallery-item ` + (i == 0 ? 'active' : '') + `">
 						<img src="` + images[i].src + `" class="itemImage"></div>`
 			}
 
 			if(!isMobileDevice){
-				browseItem += '<a href="#" class="nextItem ui-btn ui-corner-all ui-btn-inline">Next</a>';
+				browseDisplay += '<a href="#" class="nextItem ui-btn ui-corner-all ui-btn-inline">Next</a>';
 					if(index > 0){
-						browseItem += '<a href="#" class="backItem ui-btn ui-corner-all ui-btn-inline"><</a>';
+						browseDisplay += '<a href="#" class="backItem ui-btn ui-corner-all ui-btn-inline"><</a>';
 					}
 			}
 
-			browseItem += '</div>';
+			browseDisplay += '</div>';
 		}
 		else {
 			itemType = 'unknown';
-			browseItem += '<p>This item cannot be displayed. Please try viewing the source directly.</p>';
+			browseDisplay += '<p>This item cannot be displayed. Please try viewing the source directly.</p>';
 			if(item.thumbnail){
-				browseItem += '<img class="itemImage" src="' + item.thumbnail + '"/>';
+				browseDisplay += '<img class="itemImage" src="' + item.thumbnail + '"/>';
 			}
 		}
 
+		var browseItem = browseTitle + browseNav + browseDisplay;
 		$('#app').html(browseItem).trigger('create');
 	
 		$('#subredditButton').click(function(){
@@ -348,6 +374,25 @@ var browser = (function(){
 		$('.backItem').click(function(){
 			browser.displayItem(id, sort, list, list[index - 1].data.name, after);
 		})
+
+		if(hasDownload){
+			$('#contentDownload').click(function(){
+				var url = $('#contentDownload').attr('dlLink');
+
+				var form = document.createElement('form');
+				form.method = 'POST';
+				form.action = 'download.php';
+				
+				var input = document.createElement('input');
+				input.type = 'hidden';
+				input.name = 'url';
+				input.value = url;
+				
+				form.appendChild(input);
+				document.body.appendChild(form);
+				form.submit();
+			})
+		}
 	}
 
 	methods.getAge = function(timestamp){
